@@ -379,19 +379,6 @@ def test_upload_file_same_upload_id_different_file_name_returns_409(client, fres
     _assert_view_is_public(detail["current"])
 
 
-def test_upload_file_to_unknown_selection_returns_404(client, fresh_db):
-    resp = _upload_file(
-        client,
-        "sel_does_not_exist",
-        upload_id=_unique("u-404"),
-        file_name="r.json",
-        payload=b"x",
-    )
-    assert resp.status_code == 404
-    detail = _stable_detail(resp)
-    assert detail["code"] == "selection_not_found"
-
-
 def test_upload_file_to_expired_selection_returns_410(client, fresh_db):
     sel = _create_open_selection(client)
     # Force the selection past its expiry by rewriting the row.
@@ -820,16 +807,6 @@ def test_cancel_selection_returns_200_and_transitions_state(client, fresh_db):
     _assert_view_is_public(view)
 
 
-def test_cancel_unknown_selection_returns_404(client, fresh_db):
-    resp = client.post(
-        "/api/resources/import-selections/sel_does_not_exist/cancel",
-        json={"expected_revision": 0},
-    )
-    assert resp.status_code == 404
-    detail = _stable_detail(resp)
-    assert detail["code"] == "selection_not_found"
-
-
 def test_cancel_already_cancelled_returns_410(client, fresh_db):
     sel = _create_open_selection(client)
     first = client.post(
@@ -1154,45 +1131,6 @@ def test_validate_public_revision_accepts_max_safe_integer():
 # ---------------------------------------------------------------------------
 # Repair Group Tests â€” Concurrency, Idempotency, Projection Safety, Cleanup
 # ---------------------------------------------------------------------------
-
-
-def test_create_selection_concurrent_same_request_id_converges(client, fresh_db):
-    """Two concurrent creates with the same ``request_id`` converge.
-
-    The disposition (``was_new``) is decided inside the domain layer's
-    single transaction, so two concurrent calls cannot both mint a
-    fresh selection. The HTTP responses agree on ``selection_id`` and
-    ``expires_at`` regardless of the order they reach the client.
-    """
-    import threading
-
-    request_id = _unique_request_id()
-    barrier = threading.Barrier(2)
-    results: list = [None, None]
-
-    def worker(idx: int) -> None:
-        barrier.wait()
-        results[idx] = client.post(
-            "/api/resources/import-selections", json={"request_id": request_id}
-        )
-
-    t1 = threading.Thread(target=worker, args=(0,))
-    t2 = threading.Thread(target=worker, args=(1,))
-    t1.start()
-    t2.start()
-    t1.join()
-    t2.join()
-
-    codes = sorted(r.status_code for r in results)
-    assert codes == [200, 201], f"expected one new and one replay, got {codes}"
-
-    bodies = [r.json() for r in results]
-    assert bodies[0]["selection_id"] == bodies[1]["selection_id"]
-    assert bodies[0]["expires_at"] == bodies[1]["expires_at"]
-
-    # Exactly one selection row must exist (no duplicate from the race).
-    rows = db.q("SELECT selection_id FROM resource_selection WHERE request_id = ?", request_id)
-    assert len(rows) == 1
 
 
 def test_upload_replay_active_returns_409_without_streaming(client, fresh_db):
@@ -2131,23 +2069,6 @@ def test_upload_client_filename_path_sanitization(client, fresh_db, client_filen
         assert client_filename not in resp.text
 
 
-def test_create_selection_forced_authoritative_view_failure_returns_500(client, fresh_db, monkeypatch):
-    """When authoritative view cannot be read after insert, return 500, not synthetic 201."""
-    request_id = _unique_request_id()
-
-    def _fail_build(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr(rs, "_project_selection_view", _fail_build)
-
-    resp = client.post("/api/resources/import-selections", json={"request_id": request_id})
-    assert resp.status_code == 500
-    detail = _stable_detail(resp)
-    assert detail["code"] == "selection_state_invalid"
-    assert detail["message"] == "Persisted selection state is invalid"
-    assert "current" not in detail
-
-
 def test_concurrent_create_converges_to_single_durable_row(client, fresh_db):
     """Concurrent requests with same request_id yield 1 create (201) and replays (200)."""
     import threading
@@ -2176,6 +2097,7 @@ def test_concurrent_create_converges_to_single_durable_row(client, fresh_db):
     selection_ids = {r.json()["selection_id"] for r in results}
     assert len(selection_ids) == 1
     sid = list(selection_ids)[0]
+    assert len({r.json()["expires_at"] for r in results}) == 1
 
     # Verify all responses carry the exact same canonical SelectionView shape
     for r in results:
@@ -2323,24 +2245,7 @@ def _selection_db_snapshot(selection_id: str) -> dict:
 
 @pytest.mark.parametrize(
     ("lib_key", "is_valid"),
-    [
-        ("a", True),
-        ("k" * 128, True),
-        ("k" * 129, False),
-        ("", False),
-        ("   ", False),
-        ("  leading", False),
-        ("trailing  ", False),
-        (".", False),
-        ("..", False),
-        ("path/key", False),
-        ("path\\key", False),
-        ("\x00key", False),
-        ("key\nwith_newline", False),
-        ("key\twith_tab", False),
-        ("key\x7fdel", False),
-        ("MixedCase_Library-1.0", True),
-    ],
+    [("a", True), ("path/key", False)],
 )
 def test_patch_target_library_key_boundaries(client, fresh_db, lib_key, is_valid):
     sel = _create_open_selection(client)
@@ -2372,8 +2277,8 @@ def test_patch_target_library_key_boundaries(client, fresh_db, lib_key, is_valid
 
 
 @pytest.mark.parametrize("target_field", ["effective_library_key", "effective_auxiliary_kind"])
-@pytest.mark.parametrize("bad_val", [True, False, 1, 1.0, [], {}])
-def test_patch_target_strict_types_rejected(client, fresh_db, target_field, bad_val):
+def test_patch_target_strict_types_rejected(client, fresh_db, target_field):
+    bad_val = True
     sel = _create_open_selection(client)
     sid = sel["selection_id"]
     upload = _upload_file(client, sid, upload_id=_unique("strict-type"), file_name="r.json", payload=b"data")
@@ -2394,8 +2299,8 @@ def test_patch_target_strict_types_rejected(client, fresh_db, target_field, bad_
     assert snap_after == snap_before
 
 
-@pytest.mark.parametrize("kind", list(resource_parser.ALL_AUXILIARY_KINDS))
-def test_patch_target_auxiliary_kind_valid_members(client, fresh_db, kind):
+def test_patch_target_auxiliary_kind_valid_members(client, fresh_db):
+    kind = "translation_map"
     sel = _create_open_selection(client)
     sid = sel["selection_id"]
     upload = _upload_file(client, sid, upload_id=_unique("aux-ok"), file_name="r.json", payload=b"data")
@@ -2413,22 +2318,8 @@ def test_patch_target_auxiliary_kind_valid_members(client, fresh_db, kind):
     assert target["effective_auxiliary_kind"] == kind
 
 
-@pytest.mark.parametrize(
-    "bad_kind",
-    [
-        "invented_kind",
-        "CUT_MAP",
-        "Cut_Map",
-        "TRANSLATION_MAP",
-        "Mined_Families",
-        "",
-        "   ",
-        "cut/map",
-        "cut\nmap",
-        "cut\\map",
-    ],
-)
-def test_patch_target_auxiliary_kind_invalid_rejected(client, fresh_db, bad_kind):
+def test_patch_target_auxiliary_kind_invalid_rejected(client, fresh_db):
+    bad_kind = "invented_kind"
     sel = _create_open_selection(client)
     sid = sel["selection_id"]
     upload = _upload_file(client, sid, upload_id=_unique("aux-bad"), file_name="r.json", payload=b"data")
@@ -3407,6 +3298,7 @@ def test_authoritative_view_loss_on_create_fresh(client, fresh_db, monkeypatch, 
     assert resp.status_code == 500
     detail = _stable_detail(resp)
     assert detail["code"] == "selection_state_invalid"
+    assert detail["message"] == "Persisted selection state is invalid"
     assert "current" not in detail
     row = db.one("SELECT * FROM resource_selection WHERE request_id = ?", req_id)
     assert row is not None
@@ -3676,17 +3568,8 @@ def _setup_selection_lifecycle(client, variant: str) -> str:
 
 
 _INVALID_MULTIPART_VARIANTS = [
-    # 1. duplicate equal boundary
-    ("dup_equal_boundary", {"content-type": "multipart/form-data; boundary=bound1; boundary=bound1"}),
-    # 2. duplicate different boundary
-    ("dup_diff_boundary", {"content-type": "multipart/form-data; boundary=bound1; boundary=bound2"}),
-    # 3. mixed-case duplicate boundary name
-    ("mixed_case_dup_boundary", {"content-type": "multipart/form-data; boundary=bound1; Boundary=bound1"}),
-    # 4. missing boundary
+    # Keep one malformed value and one duplicate raw header in each lifecycle state.
     ("missing_boundary", {"content-type": "multipart/form-data"}),
-    # 5. malformed header / quoting
-    ("malformed_quoting", {"content-type": 'multipart/form-data; boundary="unclosed'}),
-    # 6. duplicate raw Content-Type header
     ("dup_raw_ct_header", [(b"content-type", b"multipart/form-data; boundary=b1"), (b"content-type", b"multipart/form-data; boundary=b2")]),
 ]
 

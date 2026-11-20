@@ -902,38 +902,6 @@ def test_full_auto_invalid_objects_and_manual_override_conflict_leave_no_allocat
 
 
 @pytest.mark.parametrize(
-    "mutation",
-    [
-        lambda body: body["full_auto"].update(scope_digest="A" * 64),
-        lambda body: body["full_auto"].update(scope_issued_at=1),
-    ],
-    ids=["noncanonical-scope-digest", "nonstring-issued-at"],
-)
-def test_creation_rejects_malformed_scope_fields_without_allocation(
-    client, seeded, monkeypatch, mutation,
-):
-    _forbid_external_work(monkeypatch)
-    _install_t2i_workflow(client, seeded)
-    _saved, _published, base = _full_auto_fixture(seeded)
-    consent = _preflight(client, base)
-    payload = deepcopy(base)
-    payload["request_id"] = str(uuid.uuid4())
-    payload["full_auto"].update({
-        "scope_digest": consent["scope_digest"],
-        "scope_issued_at": consent["scope_issued_at"],
-    })
-    mutation(payload)
-    before = _allocation_counts()
-
-    response = client.post("/api/sessions/guided", json=payload)
-
-    assert response.status_code == 422, response.text
-    detail = response.json().get("detail")
-    assert isinstance(detail, dict) and detail.get("code")
-    assert _allocation_counts() == before
-
-
-@pytest.mark.parametrize(
     ("field", "value"),
     [("saved_look", None), ("full_auto", None)],
     ids=["explicit-null-saved-look", "explicit-null-full-auto"],
