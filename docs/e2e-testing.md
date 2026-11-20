@@ -105,7 +105,7 @@ preserved in [the historical A2b guide](e2e-a2b-validation.md).
 
 ## Requirements and commands
 
-- Node.js 22.x; use a Node 22 release.
+- Node.js 26.x; use a Node 26 release.
 - Python 3.11+ with `backend/requirements.txt` installed in the repository
   `.venv`. A valid `.venv` is required: the harness reads `pyvenv.cfg`,
   resolves its base interpreter, runs it with `-S`, and supplies only that

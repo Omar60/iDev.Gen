@@ -3,7 +3,7 @@
 ## Languages and Runtimes
 
 - Python 3.11+ for the backend and command-line scripts.
-- JavaScript/JSX with Node 22.x for the frontend toolchain.
+- JavaScript/JSX with Node 26.x for the frontend toolchain.
 
 ## Frameworks and Libraries
 
@@ -54,7 +54,7 @@
   `agent_docs/project_progress.md` and `agent_docs/latest_session_work.md`.
 - CI-W2 makes `.github/workflows/e2e-windows.yml` the sole CI workflow, on
   `windows-2025`, for every pull request and pushes only to `main`. Its unchanged
-  `isolated-e2e` job runs Python 3.12/xdist, Node 22/Vitest, production build,
+  `isolated-e2e` job runs Python 3.12/xdist, Node 26/Vitest, production build,
   Node lifecycle 7/7, privacy/source controls, symlink coverage and Playwright
   30 cases in three audited passes. The Ubuntu workflow is retired. PR ancestry
   uses the actual target branch's base SHA; full-history checkout and ancestry

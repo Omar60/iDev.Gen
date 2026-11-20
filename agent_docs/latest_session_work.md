@@ -1,5 +1,29 @@
 # Latest Session Work
 
+## Node 26 Migration and Test Consolidation — 2026-11-20
+
+The uncommitted changes on `main` at `5ead4c9` select Node.js 26.x in the
+frontend manifest, Windows CI, and explicit browser tooling checks. The Task
+8.2 Vitest fixture provides fresh Happy DOM storage for each case. The Windows
+validator requests the TAP reporter explicitly for its existing 7/7 count check.
+
+Library's consolidated suite preserves plan-owned constants, missing and invalid
+plan diagnostics, and search guidance. The surviving Full Auto tests preserve
+the one-stage, exact-stage-count, and insufficient-take cases. The 30-case
+browser inventory and lifecycle, privacy, and teardown gates are intact.
+
+An isolated Windows checkout under Node 26.13.1 and Python 3.12.14 passed
+`npm ci`, the production build, 1,061 Vitest cases, 3,724 pytest cases, all seven
+Node lifecycle checks, and all 46 privacy/source checks. Three pytest cases
+were skipped: the opt-in synthesis benchmark and two tests requiring symlink
+privilege. A standalone recovery ran the validator's browser phases and passed
+three exact 30-case Chromium inventories with clean process and teardown audits.
+Earlier combined runs stopped after the first passing browser inventory when
+ownership of a new Chrome process could not be proven. The focused symlink
+receipt is `skipped-unavailable`. Hosted CI remains unverified.
+
+Review the working-tree diff before committing. The base and index are unchanged.
+
 ## CI-W2 Handoff — 2026-11-12
 
 Prepared from `main@1cc55b275c9fb27700165c73a52b2fbb7fc4c978` on

@@ -97,8 +97,8 @@ function waitForReady(child, observed, nonce, rootToken, timeoutMs) {
 }
 
 export default async function globalSetup(playwrightConfig) {
-  if (Number(process.versions.node.split('.')[0]) !== 22) {
-    throw new Error(`The E2E harness requires Node.js 22; found ${process.versions.node}.`)
+  if (Number(process.versions.node.split('.')[0]) !== 26) {
+    throw new Error(`The E2E harness requires Node.js 26; found ${process.versions.node}.`)
   }
   if (playwrightConfig?.workers !== 1) {
     throw new Error(`The E2E harness requires exactly one resolved Playwright worker; found ${playwrightConfig?.workers}.`)

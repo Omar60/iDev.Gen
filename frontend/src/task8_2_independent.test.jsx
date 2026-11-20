@@ -4,6 +4,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Storage } from 'happy-dom'
 import { api } from './api.js'
 import Resources from './views/Resources.jsx'
 import SessionView from './views/SessionView.jsx'
@@ -189,9 +190,11 @@ async function flush() {
 
 let container = null
 let root = null
+let originalLocalStorageDescriptor = null
 
 beforeEach(() => {
-  window.localStorage.clear()
+  originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: new Storage() })
   vi.spyOn(api, 'getVersioned').mockImplementation(async (path) => (
     path.endsWith('/full-auto') ? { current_run: null } : api.get(path, { losslessVersions: true })
   ))
@@ -206,7 +209,9 @@ afterEach(() => {
   root = null
   container?.remove()
   container = null
-  window.localStorage.clear()
+  if (originalLocalStorageDescriptor) Object.defineProperty(window, 'localStorage', originalLocalStorageDescriptor)
+  else delete window.localStorage
+  originalLocalStorageDescriptor = null
   vi.restoreAllMocks()
 })
 

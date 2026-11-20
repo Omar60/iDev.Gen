@@ -24,7 +24,7 @@ const heading = (page) => page.locator('.judge-pass h2')
 const choices = (page) => page.locator('.judge-choices button')
 
 test('Judge preserves keyboard focus without stealing foreground ownership in Chromium', { timeout: 120000 }, async (suite) => {
-  assert.equal(Number(process.versions.node.split('.')[0]), 22, 'Use Node 22 for browser checks.')
+  assert.equal(Number(process.versions.node.split('.')[0]), 26, 'Use Node 26 for browser checks.')
   const owned = await createOwnedRoot()
   const unexpected = [], runtimeErrors = []
   let context

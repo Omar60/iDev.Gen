@@ -3,7 +3,7 @@
 ## Requirements
 
 - A running **ComfyUI** you can reach over HTTP (default `http://127.0.0.1:8188`).
-- **Python 3.11+** and, to build the interface, **Node 22+**.
+- **Python 3.11+** and, to build the interface, **Node.js 26.x**.
 - The LoRA you want to shoot with, already visible to ComfyUI.
 
 iDev.Gen never loads models itself: it queues prompts in ComfyUI and organises

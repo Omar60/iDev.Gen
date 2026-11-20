@@ -1,5 +1,13 @@
 # Project Progress
 
+## Node 26 Migration and Test Consolidation — 2026-11-20
+
+The working tree based on `5ead4c9` targets Node.js 26.x for frontend tooling
+and Windows CI. The migration isolates browser storage in the affected Vitest
+fixture. The audit consolidated two Library cases and removed three duplicate
+Full Auto progression cases. Verification and the review handoff are in
+[`latest_session_work.md`](latest_session_work.md).
+
 ## F03 Closure — 2026-11-15
 
 F03 is closed on main at 016d7b12e4a950ac8a2104adad5a4baac21a8172.
