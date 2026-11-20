@@ -596,7 +596,7 @@ function Assert-PhaseSuccess([object]$Run, [object]$Audit = $null) {
 }
 
 $nodeVersion = (& $node --version).Trim()
-if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v22\.') { throw "Expected Node 22.x; found $nodeVersion." }
+if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v26\.') { throw "Expected Node 26.x; found $nodeVersion." }
 $pythonVersion = (& $python --version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $pythonVersion -notmatch '^Python 3\.12\.') { throw "Expected Python 3.12; found $pythonVersion." }
 $playwrightVersion = (Get-Content -LiteralPath (Join-Path $repository 'frontend\node_modules\@playwright\test\package.json') -Raw | ConvertFrom-Json).version
@@ -616,7 +616,7 @@ Assert-PhaseSuccess $baseAncestry
 
 foreach ($phase in @(
     [pscustomobject]@{ name = 'build'; executable = $node; args = @('frontend/e2e/build-production.mjs'); cwd = $repository },
-    [pscustomobject]@{ name = 'node-checks'; executable = $node; args = @('--test', 'frontend/e2e/owned-root.node-check.mjs'); cwd = $repository }
+    [pscustomobject]@{ name = 'node-checks'; executable = $node; args = @('--test', '--test-reporter=tap', 'frontend/e2e/owned-root.node-check.mjs'); cwd = $repository }
 )) {
     $run = Invoke-LoggedProcess -Name $phase.name -Executable $phase.executable -Arguments $phase.args -WorkingDirectory $phase.cwd
     if ($phase.name -eq 'node-checks') {

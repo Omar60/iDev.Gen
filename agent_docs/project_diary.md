@@ -1,5 +1,15 @@
 # Project Diary
 
+## Node 26 and Test Redundancy — 2026-11-20
+
+Vitest 4 can leave Node's native `localStorage` in place of Happy DOM's storage.
+Give storage-dependent tests a fresh Happy DOM `Storage` and restore the original
+descriptor at teardown. This keeps the fix inside the affected fixture and avoids
+a Node-wide flag. Select the TAP reporter explicitly when the Windows validator
+parses Node test counts. Remove duplicate tests only when a surviving case checks the
+same contract and edge conditions. Preserve distinct browser, API, and lifecycle
+boundaries even when they exercise related features.
+
 ## CI-W2 Windows-first CI — 2026-11-12
 
 Retire duplicate Ubuntu CI without changing the Windows validation script,

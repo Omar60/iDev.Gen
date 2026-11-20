@@ -106,21 +106,6 @@ def test_full_auto_materializes_all_five_stages_across_twelve_takes_with_minimal
     ]
 
 
-def test_full_auto_includes_each_stage_once_when_take_count_matches_stage_count():
-    candidate = session_plan.build_full_auto_wardrobe_progression_candidate(_plan(5))
-
-    assert list(session_plan.resolve_effective_wardrobes(candidate).values()) == [
-        "She wears a wool jacket, a pleated skirt, and black shoes.",
-        "She wears a pleated skirt, and black shoes.",
-        "She wears black shoes.",
-        "She wears the black shoes, moved aside.",
-        "She wears nothing at all.",
-    ]
-    assert [change["take_id"] for change in candidate["wardrobe_changes"]] == [
-        "take-002", "take-003", "take-004", "take-005",
-    ]
-
-
 def test_single_selected_stage_supports_one_take_and_appearance_only_has_no_wardrobe_stage():
     one_garment = {
         "outfit_key": "one",

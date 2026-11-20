@@ -34,7 +34,7 @@ on Windows, including building the frontend.
 
 ### Frontend
 
-Node 22 or newer.
+Node.js 26.x.
 
 ```bash
 npm --prefix frontend install

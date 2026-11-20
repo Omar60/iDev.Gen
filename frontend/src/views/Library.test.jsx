@@ -48,6 +48,7 @@ it('debounces trimmed text and combines it with an exact tag while refreshing th
   expect(button('nightclub')).toBeTruthy()
   expect(button('night').getAttribute('aria-pressed')).toBe('true')
   expect(box.querySelector('input').labels[0].textContent).toBe('Search sessions')
+  expect(box.querySelector('input').placeholder).toContain('look or wardrobe')
 })
 it('ignores stale rows, errors and tag inventories that finish after a newer filter', async () => {
   const oldRows = deferred(), oldTags = deferred()
@@ -110,10 +111,26 @@ it('keeps cover dimensions, lazy loads, missing/failed states and retries when t
   expect(box.querySelector('img')).toBe(null); expect(box.textContent).toContain('No cover yet')
 })
 it('preserves plan constants and diagnostics without exposing legacy fallback values', async () => {
-  get.mockResolvedValue([row(1, { composition_mode: 'resource-v1', look: 'Plan light', wardrobe: 'Plan coat' }),
-    row(2, { composition_mode: 'resource-v1', look: 'Legacy hidden', wardrobe: 'Legacy hidden', diagnostic: { code: 'plan_missing', message: 'Plan unavailable' } })])
-  await render(); expect(box.textContent).toContain('Plan light'); expect(box.textContent).toContain('Plan coat')
-  expect(box.textContent).toContain('plan_missing'); expect(box.textContent).not.toContain('Legacy hidden')
+  const records = [
+    row(1, { composition_mode: 'resource-v1', look: 'Plan light', wardrobe: 'Plan coat' }),
+    row(2, { composition_mode: 'resource-v1', look: 'Legacy hidden', wardrobe: 'Legacy hidden', diagnostic: { code: 'plan_missing', message: 'Plan unavailable' } }),
+    row(3, { composition_mode: 'resource-v1', look: null, wardrobe: null, diagnostic: { code: 'resource_plan_invalid', message: 'The saved resource plan is invalid.' } }),
+  ]
+  get.mockResolvedValue(records)
+  await render()
+  const [planConstants, missingPlan, invalidPlan] = [...box.querySelectorAll('.library-card')]
+    .map(card => card.querySelector('.library-constants'))
+
+  expect(planConstants.textContent).toContain('Plan light')
+  expect(planConstants.textContent).toContain('Plan coat')
+  expect(missingPlan.querySelector('code').textContent).toBe('plan_missing')
+  expect(missingPlan.textContent).toContain('Plan unavailable')
+  expect(missingPlan.textContent).not.toContain('Legacy hidden')
+  expect(invalidPlan.textContent).toContain('Resource plan needs attention')
+  expect(invalidPlan.querySelector('code').textContent).toBe('resource_plan_invalid')
+  expect(invalidPlan.textContent).toContain('The saved resource plan is invalid.')
+  expect(invalidPlan.textContent).not.toContain('No additional look constraint')
+  expect(invalidPlan.textContent).not.toContain('No wardrobe description')
 })
 it('does not rebuild gallery entries on typing before a response and cancels debounce on unmount', async () => {
   const records = [row(8)], mapping = vi.spyOn(records, 'map'); get.mockResolvedValue(records)
