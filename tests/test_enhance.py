@@ -6,6 +6,7 @@ returns a canned completion, the same way `FakeComfy` stands in for ComfyUI.
 from __future__ import annotations
 
 import base64
+import copy
 
 import httpx
 import pytest
@@ -13,6 +14,7 @@ from fastapi import HTTPException
 
 import db
 import enhance
+import main
 
 ANGLES = ["front view", "front-left quarter view", "left side view", "back view",
           "eye-level shot", "low-angle shot", "close-up", "medium shot", "full shot"]
@@ -502,6 +504,168 @@ def test_nothing_listening_names_the_ports_it_tried(client, endpoints):
     r = client.post("/api/llm/models", json={})
     assert r.status_code == 404
     assert "11434" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- draft test
+
+def test_llm_test_uses_only_the_submitted_draft_and_preserves_config(client, llm):
+    client.patch("/api/config", json={
+        "comfy_url": "http://127.0.0.1:8188",
+        "llm_url": "http://persisted.invalid/v1",
+        "llm_model": "persisted-model",
+        "llm_key": "persisted-key",
+    })
+    config_before = copy.deepcopy(main.CONFIG)
+    file_before = main.CONFIG_PATH.read_bytes()
+    seen = llm("A red mug beside draft key.")
+
+    response = client.post("/api/llm/test", json={
+        "url": "https://api.minimax.io/v1",
+        "model": "MiniMax-M3.1-Flash-Preview",
+        "key": "draft key",
+    })
+
+    assert response.status_code == 200
+    assert response.json() == {"reply": "A red mug beside [REDACTED]."}
+    assert isinstance(response.json()["reply"], str)
+    assert len(response.json()["reply"]) <= 240
+    assert "\n" not in response.json()["reply"]
+    assert seen["url"] == "https://api.minimax.io/v1/chat/completions"
+    assert seen["body"]["model"] == "MiniMax-M3.1-Flash-Preview"
+    assert seen["headers"]["Authorization"] == "Bearer draft key"
+    assert seen["body"]["reasoning_split"] is True
+    assert seen["body"]["reasoning_effort"] == "low"
+    assert "image_url" not in str(seen["body"]["messages"])
+    assert main.CONFIG == config_before
+    assert main.CONFIG_PATH.read_bytes() == file_before
+
+
+def test_llm_test_minimax_flash_uses_low_without_compatibility_retry(client, monkeypatch):
+    requests = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+        async def post(self, _url, json=None, headers=None):
+            requests.append(json)
+            if json.get("reasoning_effort") == "none":
+                return _Resp(400, {}, text="reasoning_effort none is unsupported")
+            return _Resp(200, {"choices": [{"message": {"content": "A red mug sits on a table."}}]})
+
+    monkeypatch.setattr(enhance.httpx, "AsyncClient", Client)
+    response = client.post("/api/llm/test", json={
+        "url": "https://api.minimax.io/v1",
+        "model": "MiniMax-M3.1-Flash",
+    })
+
+    assert response.status_code == 200
+    assert len(requests) == 1
+    assert requests[0]["model"] == "MiniMax-M3.1-Flash"
+    assert requests[0]["reasoning_effort"] == "low"
+    assert requests[0]["reasoning_split"] is True
+
+
+@pytest.mark.parametrize("key_field", [{}, {"key": ""}], ids=["omitted", "empty"])
+def test_llm_test_allows_local_models_without_a_key(client, llm, key_field):
+    seen = llm("A red mug sits on a table. " + "x" * 300)
+    response = client.post("/api/llm/test", json={
+        "url": "http://127.0.0.1:11434/v1",
+        "model": "qwen3.5:9b",
+        **key_field,
+    })
+
+    assert response.status_code == 200
+    assert len(response.json()["reply"]) == 240
+    assert "Authorization" not in seen["headers"]
+
+
+@pytest.mark.parametrize("content", [
+    "",
+    "<think>private reasoning</think>",
+    "<think>truncated private reasoning",
+])
+def test_llm_test_rejects_empty_or_reasoning_only_content(client, llm, content):
+    llm(content)
+    response = client.post("/api/llm/test", json={
+        "url": "http://assistant.invalid/v1", "model": "small",
+    })
+
+    assert response.status_code == 502
+    assert "no usable text" in response.json()["detail"]
+    assert "private reasoning" not in str(response.json())
+
+
+def test_llm_test_rejects_reasoning_without_text_content(client, llm):
+    llm(payload={"choices": [{"message": {"content": None, "reasoning": "private reasoning"}}]})
+    response = client.post("/api/llm/test", json={
+        "url": "http://assistant.invalid/v1", "model": "small",
+    })
+
+    assert response.status_code == 502
+    assert "private reasoning" not in str(response.json())
+
+
+def test_llm_test_provider_failure_hides_key_and_upstream_body(client, llm):
+    llm("upstream body private-provider-text", status=503)
+    response = client.post("/api/llm/test", json={
+        "url": "https://assistant.invalid/v1", "model": "small", "key": "draft-secret",
+    })
+
+    assert response.status_code == 502
+    detail = response.json()["detail"]
+    assert "503" in detail and "assistant.invalid/v1" in detail
+    assert "draft-secret" not in detail and "private-provider-text" not in detail
+
+
+def test_llm_test_transport_failure_hides_exception_text(client, llm):
+    llm(error=httpx.ConnectError("transport leaked draft-secret"))
+    response = client.post("/api/llm/test", json={
+        "url": "https://assistant.invalid/v1", "model": "small", "key": "draft-secret",
+    })
+
+    assert response.status_code == 502
+    assert "ConnectError" in response.json()["detail"]
+    assert "draft-secret" not in str(response.json())
+    assert "transport leaked" not in str(response.json())
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"url": "", "model": "small"},
+    {"url": "file:///tmp/assistant", "model": "small"},
+    {"url": "http://assistant.invalid/v1?token=x", "model": "small"},
+    {"url": "http://assistant.invalid/v1#fragment", "model": "small"},
+    {"url": "http://fixture-user:fixture-password@localhost/v1", "model": "small"},
+    {"url": "http://assistant.invalid:70000/v1", "model": "small"},
+    {"url": "http://[broken/v1", "model": "small"},
+    {"url": 7, "model": "small"},
+    {"url": "http://assistant.invalid/v1", "model": None},
+    {"url": "http://assistant.invalid/v1", "model": " \n "},
+    {"url": "http://assistant.invalid/v1", "model": "bad\nmodel"},
+    {"url": "http://assistant.invalid/v1", "model": "small", "key": 7},
+    {"url": "http://assistant.invalid/v1", "model": "small", "key": "bad\r\nheader"},
+    {"url": "http://assistant.invalid/v1", "model": "small", "key": "non-ascii-ñ"},
+], ids=[
+    "missing-fields", "blank-url", "unsupported-scheme", "query", "fragment",
+    "url-credentials", "invalid-port", "malformed-ipv6", "non-string-url",
+    "non-string-model", "blank-model", "control-model", "non-string-key",
+    "header-control-key", "non-ascii-key",
+])
+def test_llm_test_rejects_invalid_draft_before_http(client, monkeypatch, payload):
+    def unexpected_http(*_args, **_kwargs):
+        pytest.fail("an invalid draft reached the HTTP boundary")
+
+    monkeypatch.setattr(enhance.httpx, "AsyncClient", unexpected_http)
+    response = client.post("/api/llm/test", json=payload)
+
+    assert response.status_code == 422
 
 
 # ---------------------------------------------------------------- failures

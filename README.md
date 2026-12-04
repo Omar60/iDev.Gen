@@ -629,6 +629,12 @@ The API key is hidden by default; **Show** and **Hide** only change its visibili
 Its storage and saving behavior stay the same. Clear the field and Save to remove
 the saved key. See [UI foundations](docs/ui-foundations.md) for the scoped design patterns.
 
+**Test text model** sends the current endpoint, model ID, and key from the form,
+including unsaved edits, and shows a short text-only completion. A hosted
+provider may bill for the request. This checks text only; photo requests still
+require the separately configured vision model. You can type a model ID without
+listing models, and local endpoints do not need an API key.
+
 | Key | What it is |
 |---|---|
 | `comfy_url` | ComfyUI's API. |

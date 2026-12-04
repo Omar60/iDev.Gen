@@ -23,7 +23,7 @@ const deferred = () => {
   const promise = new Promise((done) => { resolve = done })
   return { resolve, promise }
 }
-let root, container, stored, calls, saveResult, detectResult, loadResult
+let root, container, stored, calls, saveResult, detectResult, loadResult, textTestResult
 const button = (name) => [...container.querySelectorAll('button')].find(el => (el.getAttribute('aria-label') || el.textContent).trim() === name)
 const field = (name) => container.querySelector(`[name="${name}"]`)
 async function drain() {
@@ -45,6 +45,7 @@ beforeEach(() => {
   saveResult = null
   detectResult = null
   loadResult = null
+  textTestResult = null
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -53,7 +54,8 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(init.body) : null
     calls.push({ path, method, body })
     if (method === 'GET' && path === '/api/config') return loadResult || response(stored)
-    if (method === 'POST' && path === '/api/llm/models') return response({ url: stored.llm_url, models: [] })
+    if (method === 'POST' && path === '/api/llm/models') return response({ url: body.url, models: [] })
+    if (method === 'POST' && path === '/api/llm/test') return textTestResult || response({ reply: 'A short test completion.' })
     if (method === 'POST' && path === '/api/config/detect') return Array.isArray(detectResult)
       ? detectResult.shift() : detectResult || response({
         comfy_root: 'studio/comfy', comfy_output_dir: { exists: true, path: 'detected/output' },
@@ -312,4 +314,151 @@ it('clears a Detect error on explicit retry without losing edits or saving autom
   expect(field('comfy_output_dir').value).toBe('detected/recovered-output')
   expect(button('Detect from ComfyUI')).toBeTruthy()
   expect(calls.some(call => call.method === 'PATCH')).toBe(false)
+})
+
+it('tests a manually entered local model with unsaved values and no discovery or save', async () => {
+  stored.llm_url = ''
+  stored.llm_model = ''
+  stored.llm_key = ''
+  await mount()
+  await edit('llm_url', 'http://127.0.0.1:11434/v1')
+  await edit('llm_model', 'manual-text-model')
+
+  expect(button('Test text model').disabled).toBe(false)
+  await click(button('Test text model'))
+
+  expect(calls.filter(call => call.path === '/api/llm/test').at(-1)).toEqual({
+    path: '/api/llm/test', method: 'POST',
+    body: { url: 'http://127.0.0.1:11434/v1', model: 'manual-text-model', key: '' },
+  })
+  expect(calls.some(call => call.path === '/api/llm/models')).toBe(false)
+  expect(calls.some(call => call.method === 'PATCH')).toBe(false)
+  expect(field('llm_url').value).toBe('http://127.0.0.1:11434/v1')
+  expect(field('llm_model').value).toBe('manual-text-model')
+  expect(container.textContent).toContain('A short test completion.')
+})
+
+it('requires nonblank endpoint and text model before testing', async () => {
+  stored.llm_url = ''
+  stored.llm_model = ''
+  stored.llm_key = ''
+  await mount()
+  expect(button('Test text model').disabled).toBe(true)
+
+  await edit('llm_url', '   ')
+  await edit('llm_model', 'manual-text-model')
+  expect(button('Test text model').disabled).toBe(true)
+
+  await edit('llm_url', 'http://127.0.0.1:11434/v1')
+  await edit('llm_model', '   ')
+  expect(button('Test text model').disabled).toBe(true)
+  await edit('llm_model', 'manual-text-model')
+  expect(button('Test text model').disabled).toBe(false)
+  expect(calls.some(call => call.path === '/api/llm/test')).toBe(false)
+})
+
+it('announces pending progress, keeps fields editable, and shows a plain text reply', async () => {
+  const pending = deferred()
+  textTestResult = pending.promise
+  await mount()
+  const testButton = button('Test text model')
+  testButton.focus()
+  await click(testButton)
+
+  expect(button('Testing…')).toBe(testButton)
+  expect(testButton.disabled).toBe(false)
+  expect(testButton.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(testButton)
+  expect(container.querySelector('#setup-text-test-status').textContent).toContain('Testing the text model')
+  for (const name of ['llm_url', 'llm_model', 'llm_key']) expect(field(name).disabled).toBe(false)
+  await click(testButton)
+  expect(calls.filter(call => call.path === '/api/llm/test')).toHaveLength(1)
+
+  const tagShapedReply = '<img src=x onerror=alert(1)> A plain text reply.'
+  await act(async () => pending.resolve(response({ reply: tagShapedReply })))
+  await drain()
+  expect(button('Test text model')).toBe(testButton)
+  expect(container.textContent).toContain(tagShapedReply)
+  expect(container.querySelector('[aria-labelledby="setup-assistant-title"] img')).toBeNull()
+})
+
+it('keeps a test failure beside its action and preserves the key value', async () => {
+  textTestResult = response({ detail: 'Fixture: provider request failed.' }, 503)
+  await mount()
+  const replacementKey = '  typed fixture secret  '
+  await edit('llm_key', replacementKey)
+  await click(button('Test text model'))
+
+  const assistant = container.querySelector('[aria-labelledby="setup-assistant-title"]')
+  expect(assistant.querySelector('[role="alert"]').textContent).toContain('provider request failed')
+  expect(container.querySelector('form > [role="alert"]')).toBeNull()
+  expect(container.textContent).not.toContain(replacementKey)
+  expect(field('llm_key').value).toBe(replacementKey)
+  expect(field('llm_key').type).toBe('password')
+  expect(calls.find(call => call.path === '/api/llm/test').body.key).toBe(replacementKey)
+  expect(calls.some(call => call.method === 'PATCH')).toBe(false)
+})
+
+it('ignores a pending reply after the text model changes', async () => {
+  const pending = deferred()
+  textTestResult = pending.promise
+  await mount()
+  await click(button('Test text model'))
+  expect(container.textContent).toContain('Testing the text model')
+
+  await edit('llm_model', 'replacement-text-model')
+  expect(field('llm_model').value).toBe('replacement-text-model')
+  expect(container.textContent).not.toContain('Testing the text model')
+  await act(async () => pending.resolve(response({ reply: 'Stale completion.' })))
+  await drain()
+
+  expect(container.textContent).not.toContain('Stale completion.')
+  expect(calls.filter(call => call.path === '/api/llm/test')).toHaveLength(1)
+})
+
+it.each([
+  ['endpoint', 'llm_url', 'https://changed.example/v1'],
+  ['text model', 'llm_model', 'replacement-text-model'],
+  ['API key', 'llm_key', 'replacement fixture key'],
+])('clears a shown test reply when the %s changes', async (_label, name, value) => {
+  await mount()
+  await click(button('Test text model'))
+  expect(container.textContent).toContain('A short test completion.')
+
+  await edit(name, value)
+  expect(container.textContent).not.toContain('A short test completion.')
+  expect(calls.filter(call => call.path === '/api/llm/test')).toHaveLength(1)
+})
+
+it('clears a shown test reply when a provider is selected', async () => {
+  stored.llm_key = ''
+  await mount()
+  await click(button('Test text model'))
+  expect(container.textContent).toContain('A short test completion.')
+
+  await click(button('On this machine'))
+  expect(container.textContent).not.toContain('A short test completion.')
+  expect(calls.filter(call => call.path === '/api/llm/test')).toHaveLength(1)
+})
+
+it('ignores a pending reply after an asynchronous config refresh changes test inputs', async () => {
+  const pendingTest = deferred()
+  const refreshedConfig = deferred()
+  textTestResult = pendingTest.promise
+  await mount()
+  await click(button('Test text model'))
+
+  loadResult = refreshedConfig.promise
+  await click(button('Save'))
+  await act(async () => refreshedConfig.resolve(response({
+    ...stored, llm_url: 'https://refreshed.example/v1', llm_model: 'refreshed-text-model', llm_key: 'refreshed-key',
+  })))
+  await drain()
+  expect(field('llm_url').value).toBe('https://refreshed.example/v1')
+  expect(field('llm_model').value).toBe('refreshed-text-model')
+
+  await act(async () => pendingTest.resolve(response({ reply: 'Stale completion after config refresh.' })))
+  await drain()
+  expect(container.textContent).not.toContain('Stale completion after config refresh.')
+  expect(calls.filter(call => call.path === '/api/llm/test')).toHaveLength(1)
 })

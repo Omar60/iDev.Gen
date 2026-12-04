@@ -11321,6 +11321,14 @@ async def llm_models(payload: dict):
     return await enhance.discover(payload.get("url") or "", payload.get("key") or "")
 
 
+@app.post("/api/llm/test")
+async def test_llm(payload: dict):
+    """Test the assistant values currently in Setup without saving them."""
+    return {"reply": await enhance.test_connection(
+        payload.get("url"), payload.get("model"), payload.get("key", ""),
+    )}
+
+
 @app.post("/api/enhance")
 async def enhance_prompt(p: enhance.EnhanceIn):
     """Ask the optional LLM for a take, a look or an angle line.

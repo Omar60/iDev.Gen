@@ -269,8 +269,8 @@ async def _request_completion(
     if urlsplit(url).hostname in {"api.minimax.io", "api.minimaxi.com"}:
         # MiniMax otherwise embeds <think> blocks in content, before the JSON.
         body["reasoning_split"] = True
-        if model == "MiniMax-M3.1-Flash-Preview":
-            # Flash always thinks and rejects "none"; low avoids the max default.
+        if model in {"MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash-Preview"}:
+            # Flash variants reject "none"; low avoids the max default.
             body["reasoning_effort"] = "low"
     # What goes out, before it goes out. A round of eight photographs carries the
     # writer's instruction, the manner block, the register and the chunk note, and
@@ -444,6 +444,46 @@ async def run(config: dict, p: EnhanceIn, image: str = "") -> list[dict]:
     if has_image and not rows:
         raise _completion_failure(config, "", "returned unusable visual output", image=True)
     return rows
+
+
+async def test_connection(url: object, model: object, key: object = "") -> str:
+    """Exercise the text completion path with an unsaved assistant draft."""
+    if not isinstance(url, str) or not url.strip():
+        raise HTTPException(422, "url must be a non-empty string")
+    if not isinstance(model, str) or not model.strip() or any(ord(char) < 32 or ord(char) == 127 for char in model):
+        raise HTTPException(422, "model must be a non-empty string")
+    if not isinstance(key, str) or any(ord(char) < 32 or ord(char) > 126 for char in key):
+        raise HTTPException(422, "key must contain only printable ASCII characters")
+    url = url.strip()
+    try:
+        parts = urlsplit(url)
+        parsed = httpx.URL(url)
+        valid_url = (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.host)
+            and bool(parts.hostname)
+            and parts.username is None
+            and parts.password is None
+            and "?" not in url
+            and "#" not in url
+            and not any(char.isspace() for char in url)
+            and parts.port != 0
+        )
+    except (ValueError, httpx.InvalidURL):
+        valid_url = False
+    if not valid_url:
+        raise HTTPException(422, "url must be a valid HTTP or HTTPS endpoint")
+
+    config = {"llm_url": url, "llm_model": model, "llm_key": key}
+    lines = await run(config, EnhanceIn(
+        instruction="Write one short, neutral caption for an imagined photo of a red mug on a table."
+    ))
+    if not lines or "<think>" in lines[0]["prompt"].lower():
+        raise _completion_failure(config, _safe_endpoint(url), "returned no usable text", image=False)
+    reply = lines[0]["prompt"]
+    if key:
+        reply = reply.replace(key, "[REDACTED]")
+    return reply[:240]
 
 
 async def run_structured(
