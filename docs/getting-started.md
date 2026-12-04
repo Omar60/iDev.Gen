@@ -60,6 +60,12 @@ and want an API key next to it. Then *List its models*. Any other
 OpenAI-compatible endpoint works too — type its base URL over the top and the
 buttons stop being lit, which is not an error.
 
+**Test text model** sends the current endpoint, model ID, and key from the form,
+including unsaved edits, and shows a short text-only completion. A hosted
+provider may bill for the request. This checks text only; photo requests still
+require the separately configured vision model. You can type a model ID without
+listing models, and local endpoints do not need an API key.
+
 The API key field is masked by default. **Show** reveals it and **Hide** masks it
 again without changing its value or sending a request. **Save** keeps the exact
 value entered; clear the field and Save to remove a stored key. The key is still
@@ -87,10 +93,11 @@ it for both jobs, select it as **Model** and explicitly enter the same ID in
 **Vision model**, then Save. Other model IDs and saved selections remain intact.
 See [MiniMax's model guide](https://platform.minimax.io/docs/guides/text-generation).
 
-For MiniMax endpoints, the app requests `reasoning_split: true` so reasoning
-stays outside completion content. Flash Preview uses `reasoning_effort: "low"`
-because it cannot disable thinking. This also prevents M3's `<think>` prefix
-from breaking strict look-proposal JSON parsing. Invalid or incomplete JSON
+For MiniMax endpoints, `reasoning_split: true` keeps reasoning outside
+completion content and prevents M3's `<think>` prefix from breaking strict
+look-proposal JSON parsing. `MiniMax-M3.1-Flash` and
+`MiniMax-M3.1-Flash-Preview` use `reasoning_effort: "low"` because Flash
+rejects `none` and Preview cannot disable thinking. Invalid or incomplete JSON
 still fails without applying or saving a look.
 
 Settings are written to `config.json`, which stays out of git because it holds

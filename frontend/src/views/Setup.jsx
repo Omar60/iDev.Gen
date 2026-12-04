@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import '../ui/foundations.css'
 
@@ -70,6 +70,7 @@ export default function Setup() {
   const [detected, setDetected] = useState(null)
   const [llm, setLlm] = useState(null)      // {url, models:[{id, vision}]}
   const [probing, setProbing] = useState(false)
+  const [textTest, setTextTest] = useState({ pending: false, reply: '', error: '' })
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [keyVisible, setKeyVisible] = useState(false)
@@ -78,7 +79,13 @@ export default function Setup() {
   const errorNotice = useRef(null)
   const discoveryRequest = useRef(0)
   const detectionRequest = useRef(0)
+  const textTestRequest = useRef(0)
   const detectionFieldEdits = useRef({ comfy_output_dir: 0, lora_dir: 0 })
+
+  useLayoutEffect(() => {
+    textTestRequest.current += 1
+    setTextTest({ pending: false, reply: '', error: '' })
+  }, [cfg?.llm_url, cfg?.llm_model, cfg?.llm_key])
 
   useEffect(() => { if (error) errorNotice.current?.focus() }, [error])
 
@@ -241,6 +248,25 @@ export default function Setup() {
     finally { setSaving(false) }
   }
 
+  const testTextModel = async () => {
+    const request = ++textTestRequest.current
+    const inputs = {
+      url: cfg.llm_url ?? '', model: cfg.llm_model ?? '', key: cfg.llm_key ?? '',
+    }
+    setTextTest({ pending: true, reply: '', error: '' })
+    try {
+      const result = await api.post('/api/llm/test', inputs)
+      if (request !== textTestRequest.current) return
+      const reply = typeof result?.reply === 'string' ? result.reply : ''
+      setTextTest({ pending: false, reply, error: reply ? '' : 'The text model returned no reply.' })
+    } catch (e) {
+      if (request === textTestRequest.current) {
+        const message = typeof e?.message === 'string' ? e.message : 'The text model test failed.'
+        setTextTest({ pending: false, reply: '', error: message })
+      }
+    }
+  }
+
   return (
     <div className="studio-ui ui-page">
       <header className="ui-page-header">
@@ -361,7 +387,20 @@ export default function Setup() {
                     : 'answers, but does not report model capabilities — enter a vision model ID only if it supports images'}
                 </>}
             </span>
+            <button className="ui-button" type="button" onClick={textTest.pending ? undefined : testTextModel}
+                    aria-disabled={textTest.pending}
+                    disabled={!cfg.llm_url?.trim() || !cfg.llm_model?.trim()}>
+              {textTest.pending ? 'Testing…' : 'Test text model'}
+            </button>
           </div>
+          <div id="setup-text-test-status" role="status" aria-live="polite">
+            {textTest.pending && <p className="ui-help">Testing the text model…</p>}
+            {textTest.reply && <div className="ui-notice ui-help-gap">
+              <p><strong>Text model reply</strong></p>
+              <p>{textTest.reply}</p>
+            </div>}
+          </div>
+          {textTest.error && <p className="ui-notice" data-tone="error" role="alert">{textTest.error}</p>}
         </section>
 
         <section className="ui-surface" aria-labelledby="setup-state-title">
